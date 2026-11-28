@@ -506,7 +506,7 @@ const GROUPS = ['Giao thông, vỉa hè', 'Thoát nước', 'Chiếu sáng', 'C�
   'Điện, viễn thông', 'Vệ sinh môi trường', 'Tiện ích công cộng', 'Khác'];
 
 const SYNC_MS = 12000;
-const MAX_PHOTOS = 2;
+const PHOTOS_PER_REQUEST = 2; // số ảnh gửi kèm lượt đầu; các ảnh còn lại gửi từng ảnh qua addPhoto (không giới hạn tổng số)
 const PHOTO_TARGET = 480000;   // ký tự base64, khoảng 350 KB
 const PHOTO_LIMIT = 690000;    // máy chủ từ chối trên 700.000
 const AREA = { latMin: 11.8, latMax: 12.7, lngMin: 108.8, lngMax: 109.5 }; // quanh Nha Trang, chỉ để cảnh báo
@@ -1282,13 +1282,26 @@ function renderPhotos(target) {
     </div>`).join('');
 }
 
+/** Gửi các ảnh thêm từng ảnh một (không giới hạn số lượng). Trả về số ảnh đã lưu và lỗi nếu có. */
+async function sendExtraPhotos(checkId, photos, btn) {
+  let saved = 0, last = null, error = '';
+  for (let k = 0; k < photos.length; k++) {
+    if (btn) btn.textContent = 'Đang tải ảnh ' + (k + 1) + '/' + photos.length + '…';
+    try {
+      last = await call('addPhoto', { checkId, photo: photos[k] }, { write: true, timeout: 90000 });
+      saved++;
+    } catch (e) { error = e.message; break; }
+  }
+  if (last) applyWrite(last);
+  return { saved, failed: photos.length - saved, error };
+}
+
 async function addPhotos(target, files) {
   const t = photoTarget(target);
   showError(t.err, '');
   const list = Array.from(files || []);
   const errors = [];
   for (const f of list) {
-    if (t.st.photos.length >= MAX_PHOTOS) { errors.push('Mỗi lượt chỉ gửi tối đa ' + MAX_PHOTOS + ' ảnh. Ảnh "' + f.name + '" không được thêm.'); continue; }
     try { t.st.photos.push(await compressPhoto(f)); }
     catch (e) { errors.push(e.message); }
   }
@@ -1445,7 +1458,7 @@ function fillRecord(d) {
   const f = $('#recordForm');
   R.issueId = d.issueId || uid('I');
   R.checkId = d.checkId || uid('C');
-  R.photos = (d.photos || []).filter(p => typeof p === 'string' && p.indexOf('data:image/jpeg;base64,') === 0).slice(0, MAX_PHOTOS);
+  R.photos = (d.photos || []).filter(p => typeof p === 'string' && p.indexOf('data:image/jpeg;base64,') === 0);
   renderRecordOptions();
   f.elements.group.value = d.group || '';
   f.elements.itemName.value = d.item || '';
@@ -1488,19 +1501,25 @@ async function submitRecord() {
   btn.disabled = true;
   btn.textContent = 'Đang gửi, chờ máy chủ xác nhận…';
   try {
+    const extras = d.photos.slice(PHOTOS_PER_REQUEST);
     const r = await call('createIssue', {
       issue: {
         id: d.issueId, group: d.group, item: d.item, priority: d.priority, address: d.address,
         lat: loc.empty ? null : loc.lat, lng: loc.empty ? null : loc.lng,
         accuracy: loc.empty ? null : d.accuracy, gpsTime: loc.empty ? '' : d.gpsTime
       },
-      check: { id: d.checkId, round: d.round, status: d.status, description: d.description, photos: d.photos }
+      check: { id: d.checkId, round: d.round, status: d.status, description: d.description, photos: d.photos.slice(0, PHOTOS_PER_REQUEST) }
     }, { write: true, timeout: 90000 });
     store.set('ht:lastRound', d.round);
     resetRecord({ group: d.group, round: d.round });
     applyWrite(r);
     toast('Máy chủ đã xác nhận: đã ghi "' + r.issue.item + '".');
     window.scrollTo(0, 0);
+    if (extras.length) {
+      const res = await sendExtraPhotos(d.checkId, extras, btn);
+      if (res.failed) await confirmBox('Đã ghi hạng mục. Lưu được ' + res.saved + '/' + extras.length + ' ảnh thêm; ' + res.failed + ' ảnh chưa lưu (' + res.error + '). Hãy mở hạng mục, bấm Khảo sát lại và thêm lại các ảnh còn thiếu.', 'Đã hiểu', false);
+      else toast('Đã lưu đủ ' + extras.length + ' ảnh thêm.');
+    }
   } catch (e) {
     showError(errEl, 'Chưa ghi được: ' + e.message + ' Nội dung vẫn còn nguyên trong bản nháp, hãy bấm gửi lại.');
   } finally {
@@ -1524,7 +1543,7 @@ function openRecheck(id) {
   const d = store.get('ht:recheck:' + id) || {};
   RC.issueId = id;
   RC.checkId = d.checkId || uid('C');
-  RC.photos = (d.photos || []).filter(p => typeof p === 'string' && p.indexOf('data:image/jpeg;base64,') === 0).slice(0, MAX_PHOTOS);
+  RC.photos = (d.photos || []).filter(p => typeof p === 'string' && p.indexOf('data:image/jpeg;base64,') === 0);
   const round = d.round !== undefined ? d.round : (store.get('ht:lastRound') || '');
   openSheet('Khảo sát lại', `
     <form data-form="recheck" novalidate autocomplete="off">
@@ -1534,7 +1553,7 @@ function openRecheck(id) {
       <div class="field"><label for="rcRound">Đợt khảo sát</label><input id="rcRound" name="rcRound" type="text" maxlength="60" list="roundList" value="${esc(round)}"></div>
       <div class="field"><label for="rcDesc">Mô tả hiện trạng</label><textarea id="rcDesc" name="rcDesc" rows="3" maxlength="2000">${esc(d.description || '')}</textarea></div>
       <div class="field">
-        <span class="label">Ảnh (tối đa 2, tự nén trước khi gửi)</span>
+        <span class="label">Ảnh (không giới hạn số lượng, tự nén trước khi gửi)</span>
         <div class="photos" id="rcPhotos"></div>
         <label class="btn ghost file-btn">Thêm ảnh<input type="file" id="rcPhotoInput" accept="image/*" multiple hidden></label>
         <p class="error" id="rcPhotoError" role="alert" hidden></p>
@@ -1557,8 +1576,10 @@ async function submitRecheck(form) {
   btn.textContent = 'Đang gửi, chờ máy chủ xác nhận…';
   try {
     const round = form.elements.rcRound.value;
+    const checkId = RC.checkId;
+    const extras = RC.photos.slice(PHOTOS_PER_REQUEST);
     const r = await call('addCheck', {
-      check: { id: RC.checkId, issueId, round, status: radioValue(form, 'rcStatus'), description: form.elements.rcDesc.value, photos: RC.photos.slice() }
+      check: { id: checkId, issueId, round, status: radioValue(form, 'rcStatus'), description: form.elements.rcDesc.value, photos: RC.photos.slice(0, PHOTOS_PER_REQUEST) }
     }, { write: true, timeout: 90000 });
     store.del('ht:recheck:' + issueId);
     store.set('ht:lastRound', round);
@@ -1566,6 +1587,10 @@ async function submitRecheck(form) {
     S.sheet = null;
     applyWrite(r);
     renderIssueSheet(issueId);
+    if (extras.length) {
+      const res = await sendExtraPhotos(checkId, extras, btn);
+      if (res.failed) await confirmBox('Đã ghi lượt khảo sát. Lưu được ' + res.saved + '/' + extras.length + ' ảnh thêm; ' + res.failed + ' ảnh chưa lưu (' + res.error + '). Hãy bấm Khảo sát lại và thêm lại các ảnh còn thiếu.', 'Đã hiểu', false);
+    }
     // Đang lọc theo một trạng thái khác: chuyển bộ lọc sang trạng thái mới để hạng mục vẫn hiện trong danh mục.
     const qs = $('#qStatus');
     if (qs.value && qs.value !== newStatus) {
