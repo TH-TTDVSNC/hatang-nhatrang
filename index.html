@@ -281,7 +281,15 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
 .rpt-row .check { min-width: 0; align-items: flex-start; font-size: 0.9375rem; font-weight: 400; }
 .rpt-row .check span { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; padding-top: 2px; }
 #rptForm .latlng > div { min-width: 0; }
-#rptForm input { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
+#rptForm input:not([type="radio"]):not([type="checkbox"]) { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
+/* Danh sách ghi nhận trong báo cáo: cuộn trong khung, không làm dài trang */
+.rpt-rows { max-height: 340px; overflow-y: auto; border-top: 1px solid var(--line); padding-top: 6px; overscroll-behavior: contain; }
+#rptPreview { max-height: 420px; overflow: auto; }
+#rptPreview thead th { position: sticky; top: 0; background: var(--surface); }
+#rptForm fieldset, #rptForm legend { min-width: 0; max-width: 100%; }
+#rptForm .check { min-width: 0; white-space: normal; align-items: flex-start; }
+#rptForm .check > input { margin-top: 3px; }
+#rptForm .check > span { display: block; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; white-space: normal; }
 
 </style>
 </head>
@@ -424,6 +432,15 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
     <div id="mapBox" class="map-box"></div>
     <p class="hint" id="mapNote"></p>
     <div id="myMapsBox"></div>
+
+    <h3>Liên kết My Maps</h3>
+    <form id="cfgForm" class="stack" novalidate>
+      <p class="hint">Mỗi bản đồ cần một tên hiển thị và một liên kết bắt đầu bằng https://www.google.com/maps/d/. Số lượng không giới hạn.</p>
+      <div id="myMapsEditor" class="stack"></div>
+      <button type="button" class="btn" data-act="mm-add">Thêm liên kết</button>
+      <p class="error" id="cfgError" role="alert" hidden></p>
+      <button type="submit" class="btn primary">Lưu danh sách My Maps</button>
+    </form>
   </section>
 
   <!-- 5. CÀI ĐẶT -->
@@ -445,7 +462,7 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
 
   <!-- 6. XUẤT -->
   <section class="view" id="v-export" aria-labelledby="h-export" hidden>
-    <h2 id="h-export">Xuất dữ liệu</h2>
+    <h2 id="h-export">Xuất dữ liệu báo cáo</h2>
     <div class="stack">
       <button type="button" class="btn primary" data-act="export-xlsx">Tải Excel thống kê (trạng thái, nhóm, ưu tiên)</button>
       <p class="hint">File Excel có ba trang: Theo trạng thái, Theo nhóm, Theo ưu tiên. Số liệu chỉ tính hạng mục chưa bị xóa, lấy theo dữ liệu đã đồng bộ trên máy này.</p>
@@ -453,12 +470,19 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
       <button type="button" class="btn" data-act="export-checks">Tải CSV lượt khảo sát</button>
       <button type="button" class="btn" data-act="export-kml">Tải KML (mở bằng Google Earth, My Maps)</button>
 
-      <h3>Báo cáo tuần tra theo ngày</h3>
-      <p class="hint">Chọn khoảng ngày, bỏ chọn những ghi nhận không đưa vào báo cáo, rồi xem trước bên dưới. Tệp Excel có bảng kẻ ô; tệp Word điền vào mẫu báo cáo của tổ, giữ nguyên thể thức và font chữ.</p>
+      <h3>Báo cáo tuần tra (Word và Excel)</h3>
+      <p class="hint">Chọn loại báo cáo, bỏ chọn những mục không đưa vào, rồi xem trước bên dưới. Báo cáo theo trạng thái giúp lãnh đạo thấy nhanh hạng mục nào chưa xử lý và đã xử lý xong. Tệp Excel có bảng kẻ ô; tệp Word điền vào mẫu báo cáo của tổ, giữ nguyên thể thức và font chữ.</p>
       <form id="rptForm" class="stack" novalidate>
+        <fieldset class="field">
+          <legend>Loại báo cáo</legend>
+          <label class="check"><input type="radio" name="rptMode" value="day" checked><span>Theo ngày: ghi nhận trong khoảng ngày, theo nhóm</span></label>
+          <label class="check"><input type="radio" name="rptMode" value="status"><span>Theo trạng thái: hạng mục chưa xử lý, đang xử lý, đã khắc phục, theo dõi</span></label>
+        </fieldset>
+        <div id="rptDayFields" class="stack">
         <div class="latlng">
           <div><label for="rpFrom">Từ ngày</label><input id="rpFrom" type="date"></div>
           <div><label for="rpTo">Đến ngày</label><input id="rpTo" type="date"></div>
+        </div>
         </div>
         <div class="latlng">
           <div><label for="rpStart">Bắt đầu tuần tra</label><input id="rpStart" type="datetime-local"></div>
@@ -490,15 +514,6 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
       <label class="check"><input type="checkbox" id="exDeleted"> Gồm cả hạng mục đã xóa</label>
       <p class="hint">Tệp CSV dùng mã UTF-8 có BOM để Excel đọc đúng tiếng Việt. Ô bắt đầu bằng = + - @ được thêm dấu nháy để Excel không chạy như công thức.</p>
     </div>
-
-    <h3>Liên kết My Maps</h3>
-    <form id="cfgForm" class="stack" novalidate>
-      <p class="hint">Mỗi bản đồ cần một tên hiển thị và một liên kết bắt đầu bằng https://www.google.com/maps/d/. Số lượng không giới hạn.</p>
-      <div id="myMapsEditor" class="stack"></div>
-      <button type="button" class="btn" data-act="mm-add">Thêm liên kết</button>
-      <p class="error" id="cfgError" role="alert" hidden></p>
-      <button type="submit" class="btn primary">Lưu danh sách My Maps</button>
-    </form>
 
     <h3>Nhật ký thay đổi</h3>
     <div class="stack">
@@ -1049,7 +1064,7 @@ function renderView() {
   if (S.view === 'overview') renderOverview();
   else if (S.view === 'record') renderRecordOptions();
   else if (S.view === 'list') renderList();
-  else if (S.view === 'map') renderMap();
+  else if (S.view === 'map') { renderMap(); renderMyMaps(); }
   else if (S.view === 'settings') renderSettings();
   else if (S.view === 'export') renderExport();
 }
@@ -2105,7 +2120,15 @@ function rptRange() {
 }
 function rptGroupRank(g) { const k = GROUPS.indexOf(g); return k < 0 ? 99 : k; }
 /** Mỗi lượt khảo sát của hạng mục chưa xóa trong khoảng ngày là một dòng báo cáo. */
+function rptMode() {
+  const r = document.querySelector('input[name="rptMode"]:checked');
+  return r ? r.value : 'day';
+}
 function rptRecords() {
+  return rptMode() === 'status' ? rptStatusRecords() : rptDayRecords();
+}
+/** Báo cáo theo ngày: mỗi lượt khảo sát của hạng mục chưa xóa trong khoảng ngày là một dòng. */
+function rptDayRecords() {
   const { from, to } = rptRange();
   const out = [];
   S.checks.forEach(c => {
@@ -2114,9 +2137,10 @@ function rptRecords() {
     const d = ymdOf(c.createdAt);
     if (!d || d < from || d > to) return;
     const p = dtParts(c.createdAt);
+    const group = issue.group || '(chưa có nhóm)';
     out.push({
-      id: c.id, ymd: d, date: `${p.day}/${p.month}/${p.year}`, time: `${p.hour}:${p.minute}`,
-      group: issue.group || '(chưa có nhóm)', item: issue.item || '',
+      id: c.id, key: group, ymd: d, date: `${p.day}/${p.month}/${p.year}`, time: `${p.hour}:${p.minute}`,
+      group, item: issue.item || '',
       place: issue.address || siteName(issue.siteId) || '(chưa có địa chỉ)',
       priority: issue.priority || '', status: c.status || '', description: c.description || '',
       recorder: c.recorder || '', createdAt: c.createdAt
@@ -2125,14 +2149,37 @@ function rptRecords() {
   out.sort((a, b) => (rptGroupRank(a.group) - rptGroupRank(b.group)) || cmpVi(a.group, b.group) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
   return out;
 }
+/** Báo cáo theo trạng thái: mọi hạng mục chưa xóa, xếp theo trạng thái hiện tại; lấy lượt khảo sát mới nhất để ghi ngày, mô tả, người ghi. */
+function rptStatusRecords() {
+  const out = [];
+  liveIssues().forEach(i => {
+    const last = checksOf(i.id)[0];
+    const stamp = last ? last.createdAt : i.createdAt;
+    const p = dtParts(stamp) || {};
+    const status = i.status || (last ? last.status : '') || STATUSES[0];
+    out.push({
+      id: i.id, key: status, ymd: ymdOf(stamp), date: p.day ? `${p.day}/${p.month}/${p.year}` : '', time: p.hour ? `${p.hour}:${p.minute}` : '',
+      group: i.group || '(chưa có nhóm)', item: i.item || '',
+      place: i.address || siteName(i.siteId) || '(chưa có địa chỉ)',
+      priority: i.priority || '', status, description: last ? (last.description || '') : '',
+      recorder: last ? (last.recorder || '') : (i.recorder || ''), createdAt: stamp || ''
+    });
+  });
+  out.sort((a, b) => (statusIndex(a.status) - statusIndex(b.status)) || (PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority)) || cmpVi(a.group, b.group) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  return out;
+}
+
 function rptSelected(recs) { return recs.filter(r => RPT.sel.has(r.id)); }
 function rptGroups(recs) {
   const map = new Map();
-  recs.forEach(r => { if (!map.has(r.group)) map.set(r.group, []); map.get(r.group).push(r); });
+  recs.forEach(r => { if (!map.has(r.key)) map.set(r.key, []); map.get(r.key).push(r); });
   return Array.from(map.entries());
 }
+
 function renderReport(selectAll) {
   if (!$('#rptList')) return;
+  const mode = rptMode();
+  $('#rptDayFields').hidden = mode !== 'day';
   if (!$('#rpFrom').value && !$('#rpTo').value) { const t = ymdOf(new Date()); $('#rpFrom').value = t; $('#rpTo').value = t; }
   if (!$('#rpAuthor').value && !$('#rpAuthor').dataset.touched) $('#rpAuthor').value = getName();
   const recs = rptRecords();
@@ -2189,19 +2236,28 @@ const REPORT_STYLES = '<styleSheet xmlns="http://schemas.openxmlformats.org/spre
   '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
   '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 /** Hai trang: chi tiết theo nhóm rồi ngày, và tổng hợp số lượng theo nhóm và trạng thái. */
-function reportSheets(recs, vals) {
-  const period = `Khoảng thời gian: ${dmyOf(vals.from)}${vals.to !== vals.from ? ' – ' + dmyOf(vals.to) : ''}` + (vals.team ? ' · ' + vals.team : '');
+function reportSheets(recs, vals, mode) {
+  const period = mode === 'status'
+    ? `Tình trạng tính đến ngày ${dmyOf(vals.to || ymdOf(new Date()))}`
+    : `Khoảng thời gian: ${dmyOf(vals.from)}${vals.to !== vals.from ? ' – ' + dmyOf(vals.to) : ''}` + (vals.team ? ' · ' + vals.team : '');
+  const title = mode === 'status'
+    ? 'BÁO CÁO TÌNH TRẠNG XỬ LÝ CÁC HẠNG MỤC HẠ TẦNG THEO TRẠNG THÁI'
+    : 'BÁO CÁO TÌNH TRẠNG TUẦN TRA, KIỂM TRA HIỆN TRẠNG HẠ TẦNG';
+  const head = mode === 'status'
+    ? ['STT', 'Ngày ghi nhận mới nhất', 'Giờ', 'Nhóm công việc', 'Vị trí (tuyến đường, tổ dân phố)', 'Loại hư hỏng', 'Mô tả hiện trạng', 'Mức độ', 'Tình trạng xử lý', 'Người ghi nhận']
+    : ['STT', 'Ngày', 'Giờ', 'Nhóm công việc', 'Vị trí (tuyến đường, tổ dân phố)', 'Loại hư hỏng', 'Mô tả hiện trạng', 'Mức độ', 'Tình trạng xử lý', 'Người ghi nhận'];
   const rows = [
-    [{ v: 'BÁO CÁO TÌNH TRẠNG TUẦN TRA, KIỂM TRA HIỆN TRẠNG HẠ TẦNG', s: 3 }],
+    [{ v: title, s: 3 }],
     [{ v: period, s: 0 }],
-    [{ v: `Tổng số ghi nhận: ${recs.length}. Chỉ tính hạng mục chưa bị xóa. Lập lúc ${fmtDT(new Date().toISOString())}.`, s: 0 }],
+    [{ v: `Tổng số: ${recs.length} ${mode === 'status' ? 'hạng mục' : 'ghi nhận'}. Chỉ tính hạng mục chưa bị xóa. Lập lúc ${fmtDT(new Date().toISOString())}.`, s: 0 }],
     [],
-    ['STT', 'Ngày', 'Giờ', 'Nhóm công việc', 'Vị trí (tuyến đường, tổ dân phố)', 'Loại hư hỏng', 'Mô tả hiện trạng', 'Mức độ', 'Tình trạng xử lý', 'Người ghi nhận'].map(t => ({ v: t, s: 1 }))
+    head.map(t => ({ v: t, s: 1 }))
   ];
   let n = 0;
-  if (!recs.length) rows.push([{ v: 'Không có ghi nhận nào trong khoảng thời gian này.', s: 2 }]);
-  rptGroups(recs).forEach(([g, items]) => {
-    rows.push([{ v: `${g} (${items.length} ghi nhận)`, s: 5 }].concat(Array.from({ length: 9 }, () => ({ v: '', s: 5 }))));
+  const label = mode === 'status' ? 'Trạng thái' : 'Nhóm';
+  if (!recs.length) rows.push([{ v: 'Không có dữ liệu trong báo cáo này.', s: 2 }]);
+  rptGroups(recs).forEach(([k, items]) => {
+    rows.push([{ v: `${label}: ${k} (${items.length})`, s: 5 }].concat(Array.from({ length: head.length - 1 }, () => ({ v: '', s: 5 }))));
     items.forEach(r => {
       n++;
       rows.push([
@@ -2211,27 +2267,44 @@ function reportSheets(recs, vals) {
     });
   });
   rows.push([], [{ v: 'Người lập báo cáo: ' + (vals.author || '........................'), s: 0 }]);
-  const detail = { name: 'Chi tiết', rows, widths: [7, 12, 8, 24, 34, 30, 48, 14, 18, 20] };
+  const detail = { name: mode === 'status' ? 'Theo trạng thái' : 'Chi tiết', rows, widths: [7, 14, 8, 24, 34, 30, 48, 14, 18, 20] };
 
-  const groups = rptGroups(recs);
-  const sumRows = [[{ v: 'Nhóm công việc', s: 1 }].concat(RPT_STATUS_HEAD.map(t => ({ v: t, s: 1 })), [{ v: 'Tổng', s: 1 }])];
-  groups.forEach(([g, items]) => {
-    const r = sumRows.length + 1;
-    const counts = RPT_STATUS_HEAD.map(st => items.filter(x => x.status === st).length);
-    sumRows.push([{ v: g, s: 2 }].concat(counts.map(c => ({ v: c, s: 4 })), [{ f: `SUM(B${r}:E${r})`, s: 4 }]));
-  });
-  const first = 2, last = sumRows.length;
-  sumRows.push([{ v: 'Tổng cộng', s: 5 }].concat([1, 2, 3, 4, 5].map(k => ({ f: `SUM(${colName(k)}${first}:${colName(k)}${last})`, s: 5 }))));
-  const summary = { name: 'Tổng hợp', rows: sumRows, widths: [34, 16, 16, 16, 16, 12] };
+  let summary;
+  if (mode === 'status') {
+    // Ma trận trạng thái × mức độ để lãnh đạo thấy nhanh số lượng cần chỉ đạo.
+    const sr = [[{ v: 'Trạng thái', s: 1 }].concat(PRIORITIES.map(t => ({ v: t, s: 1 })), [{ v: 'Tổng', s: 1 }])];
+    STATUSES.forEach(st => {
+      const r = sr.length + 1;
+      const counts = PRIORITIES.map(pr => recs.filter(x => x.status === st && x.priority === pr).length);
+      sr.push([{ v: st, s: 2 }].concat(counts.map(c => ({ v: c, s: 4 })), [{ f: `SUM(B${r}:E${r})`, s: 4 }]));
+    });
+    const first = 2, last = sr.length;
+    sr.push([{ v: 'Tổng cộng', s: 5 }].concat([1, 2, 3, 4, 5].map(k => ({ f: `SUM(${colName(k)}${first}:${colName(k)}${last})`, s: 5 }))));
+    summary = { name: 'Tổng hợp', rows: sr, widths: [28, 16, 16, 16, 16, 12] };
+  } else {
+    const groups = rptGroups(recs);
+    const sumRows = [[{ v: 'Nhóm công việc', s: 1 }].concat(RPT_STATUS_HEAD.map(t => ({ v: t, s: 1 })), [{ v: 'Tổng', s: 1 }])];
+    groups.forEach(([g, items]) => {
+      const r = sumRows.length + 1;
+      const counts = RPT_STATUS_HEAD.map(st => items.filter(x => x.status === st).length);
+      sumRows.push([{ v: g, s: 2 }].concat(counts.map(c => ({ v: c, s: 4 })), [{ f: `SUM(B${r}:E${r})`, s: 4 }]));
+    });
+    const first = 2, last = sumRows.length;
+    sumRows.push([{ v: 'Tổng cộng', s: 5 }].concat([1, 2, 3, 4, 5].map(k => ({ f: `SUM(${colName(k)}${first}:${colName(k)}${last})`, s: 5 }))));
+    summary = { name: 'Tổng hợp', rows: sumRows, widths: [34, 16, 16, 16, 16, 12] };
+  }
   return [detail, summary];
 }
+
 function exportReportXlsx() {
+  const mode = rptMode();
   const recs = rptSelected(rptRecords());
   const vals = rptFormValues();
   if (!recs.length) { rptError('Chưa chọn ghi nhận nào để đưa vào báo cáo.'); return; }
   rptError('');
-  const name = `bao-cao-tuan-tra-${vals.from}${vals.to !== vals.from ? '-' + vals.to : ''}.xlsx`;
-  downloadBytes(name, xlsxBytes(reportSheets(recs, vals), REPORT_STYLES),
+  const base = mode === 'status' ? 'bao-cao-trang-thai' : 'bao-cao-tuan-tra';
+  const name = `${base}-${vals.from}${vals.to !== vals.from ? '-' + vals.to : ''}.xlsx`;
+  downloadBytes(name, xlsxBytes(reportSheets(recs, vals, mode), REPORT_STYLES),
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   toast('Đã tạo file Excel báo cáo. Nếu không thấy tải về, hãy mở trang bằng Chrome hoặc Safari.');
 }
@@ -2304,7 +2377,7 @@ function setParaWhole(p, text) {
   if (!ts.length) return;
   ts.forEach((t, k) => setWText(t, k === 0 ? text : ''));
 }
-function fillReportDocx(xmlText, vals, recs) {
+function fillReportDocx(xmlText, vals, recs, mode) {
   const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('Mẫu báo cáo bị lỗi cấu trúc.');
   const today = ymdOf(new Date());
@@ -2314,6 +2387,7 @@ function fillReportDocx(xmlText, vals, recs) {
   paras.forEach(p => {
     const text = paraText(p);
     if (text.indexOf('Nha Trang, ngày') >= 0) { setParaWhole(p, `Nha Trang, ngày ${rd} tháng ${rm} năm ${ry}`); return; }
+    if (mode === 'status' && text.indexOf('Tình trạng tuần tra') === 0) { setParaWhole(p, 'Tình trạng xử lý các hạng mục hạ tầng theo trạng thái'); return; }
     if (text.indexOf('Căn cứ Thông báo') === 0) {
       if (vals.noticeNo) replaceInPara(p, '[___]', vals.noticeNo);
       if (vals.noticeDate) replaceInPara(p, '[__/__/2026]', dmyOf(vals.noticeDate));
@@ -2363,6 +2437,7 @@ function fillReportDocx(xmlText, vals, recs) {
   return new XMLSerializer().serializeToString(doc);
 }
 async function exportReportDocx() {
+  const mode = rptMode();
   const recs = rptSelected(rptRecords());
   const vals = rptFormValues();
   if (!recs.length) { rptError('Chưa chọn ghi nhận nào để đưa vào báo cáo.'); return; }
@@ -2370,10 +2445,11 @@ async function exportReportDocx() {
   try {
     const entries = await unzipEntries(base64Bytes(REPORT_TEMPLATE_B64));
     const docXml = new TextDecoder().decode(entries.get('word/document.xml'));
-    const filled = fillReportDocx(docXml, vals, recs);
+    const filled = fillReportDocx(docXml, vals, recs, mode);
     entries.set('word/document.xml', new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + filled.replace(/^<\?xml[^>]*\?>/, '')));
     const files = Array.from(entries.entries()).map(([name, data]) => ({ name, data }));
-    const name = `bao-cao-tuan-tra-${vals.from}${vals.to !== vals.from ? '-' + vals.to : ''}.docx`;
+    const base = mode === 'status' ? 'bao-cao-trang-thai' : 'bao-cao-tuan-tra';
+    const name = `${base}-${vals.from}${vals.to !== vals.from ? '-' + vals.to : ''}.docx`;
     downloadBytes(name, zipBytes(files), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     toast('Đã tạo file Word theo mẫu. Hãy mở file và kiểm tra trước khi ký.');
   } catch (e) {
@@ -2475,6 +2551,9 @@ function readMyMapsEditor() {
 
 function renderExport() {
   renderReport();
+  renderMyMaps();
+}
+function renderMyMaps() {
   const box = $('#myMapsEditor');
   if (!box) return;
   if (!mmDirty || !mmDraft) { mmDraft = S.config.myMaps.map(m => ({ ...m })); mmDirty = false; }
@@ -2746,6 +2825,7 @@ function init() {
   document.addEventListener('change', ev => {
     const t = ev.target;
     if (t.dataset && t.dataset.sel) { toggleSel(t.dataset.sel, t.checked); return; }
+    if (t.name === 'rptMode') { RPT.seen.clear(); RPT.sel.clear(); renderReport(); return; }
     if (t.dataset && t.dataset.rpt) { if (t.checked) RPT.sel.add(t.dataset.rpt); else RPT.sel.delete(t.dataset.rpt); renderReport(); return; }
     if (t.closest && t.closest('#rptForm')) { renderReport(); return; }
     if (t.id === 'recPhotoInput') { addPhotos('record', t.files).then(() => { t.value = ''; }); return; }
