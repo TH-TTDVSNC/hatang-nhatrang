@@ -2098,31 +2098,67 @@ function decodeJwt(token) {
   return JSON.parse(decodeURIComponent(Array.from(bin, c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')));
 }
 
-function onGoogleCredential(resp) {
+const GOOGLE_REDIRECT = 'https://th-ttdvsnc.github.io/hatang-nhatrang/'; // phải khớp với URI đã đăng ký trong OAuth client
+
+function saveAttAuth(token) {
+  const p = decodeJwt(token);
+  ATT.auth = { token, email: String(p.email || '').toLowerCase(), name: p.name || '', exp: Number(p.exp) * 1000 };
+  try { sessionStorage.setItem('ht:attAuth', JSON.stringify(ATT.auth)); } catch (e) { /* bỏ qua */ }
+}
+
+function restoreAttAuth() {
   try {
-    const p = decodeJwt(resp.credential);
-    ATT.auth = { token: resp.credential, email: String(p.email || '').toLowerCase(), name: p.name || '', exp: Number(p.exp) * 1000 };
-    ATT.loadedAt = 0;
-    renderAttAuth();
-    loadAttendance();
+    const a = JSON.parse(sessionStorage.getItem('ht:attAuth') || 'null');
+    if (a && a.token && a.exp > Date.now()) ATT.auth = a;
+  } catch (e) { /* bỏ qua */ }
+}
+
+/** Google trả id_token trên địa chỉ sau dấu #. Kiểm tra nonce rồi xóa khỏi địa chỉ. */
+function handleGoogleRedirect() {
+  const h = location.hash ? location.hash.slice(1) : '';
+  if (!h || (h.indexOf('id_token=') < 0 && h.indexOf('error=') < 0)) return false;
+  const q = new URLSearchParams(h);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (q.get('error')) { toast('Đăng nhập Gmail chưa thành công. Hãy thử lại.', true); return false; }
+  const expected = sessionStorage.getItem('ht:nonce');
+  sessionStorage.removeItem('ht:nonce');
+  try {
+    const token = q.get('id_token') || '';
+    const p = decodeJwt(token);
+    if (!expected || p.nonce !== expected) throw new Error('nonce');
+    saveAttAuth(token);
+    return true;
   } catch (e) {
     toast('Không đọc được phiên đăng nhập Gmail. Hãy thử lại.', true);
+    return false;
   }
+}
+
+/** Chuyển sang trang đăng nhập Google trong cùng tab, không dùng cửa sổ nổi. */
+function startGoogleSignIn() {
+  if (!ATT.clientId) { toast('Chưa cấu hình đăng nhập Gmail.', true); return; }
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  sessionStorage.setItem('ht:nonce', nonce);
+  sessionStorage.setItem('ht:attGoAttend', '1');
+  const params = new URLSearchParams({
+    client_id: ATT.clientId, redirect_uri: GOOGLE_REDIRECT, response_type: 'id_token',
+    scope: 'openid email profile', nonce: nonce, prompt: 'select_account'
+  });
+  window.location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + params.toString());
 }
 
 function renderAttAuth() {
   const msg = $('#attAuthMsg');
+  const btn = $('#gsiBtn');
   if (!msg) return;
-  if (!ATT.clientId) { msg.textContent = 'Chưa cấu hình đăng nhập Gmail. Người quản trị thêm googleClientId vào sheet Config.'; return; }
-  if (attToken()) msg.textContent = 'Đang điểm danh với Gmail: ' + ATT.auth.email;
-  else if (ATT.auth) msg.textContent = 'Phiên đăng nhập Gmail đã hết hạn. Hãy đăng nhập lại.';
-  else msg.textContent = 'Hãy đăng nhập bằng Gmail để điểm danh. Lãnh đạo đăng nhập để xem tổng hợp.';
+  if (!ATT.clientId) { msg.textContent = 'Chưa cấu hình đăng nhập Gmail. Người quản trị thêm googleClientId vào sheet Config.'; if (btn) btn.innerHTML = ''; return; }
+  if (attToken()) { msg.textContent = 'Đang điểm danh với Gmail: ' + ATT.auth.email; if (btn) btn.innerHTML = ''; return; }
+  msg.textContent = ATT.auth ? 'Phiên đăng nhập Gmail đã hết hạn. Hãy đăng nhập lại.'
+    : 'Hãy đăng nhập bằng Gmail để điểm danh. Lãnh đạo đăng nhập để xem tổng hợp.';
+  if (btn && !btn.firstChild) btn.innerHTML = '<button type="button" class="btn primary att-btn" data-act="att-login">Đăng nhập bằng Google</button>';
 }
 
 function initGsi() {
-  if (!window.google || !google.accounts || !google.accounts.id || !ATT.clientId) { renderAttAuth(); return; }
-  google.accounts.id.initialize({ client_id: ATT.clientId, callback: onGoogleCredential, auto_select: false, cancel_on_tap_outside: true });
-  google.accounts.id.renderButton($('#gsiBtn'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'vi', width: 280 });
   renderAttAuth();
 }
 
@@ -2258,13 +2294,7 @@ function renderAttSummary() {
 }
 
 function startAttendance() {
-  if (hasBackend && !document.getElementById('gsiScript')) {
-    const s = document.createElement('script');
-    s.id = 'gsiScript'; s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-    s.onload = loadAuthConfig;
-    s.onerror = () => { renderAttAuth(); };
-    document.head.appendChild(s);
-  }
+  if (hasBackend) loadAuthConfig();
   $('#attDay').addEventListener('change', loadAttendance);
   $('#attArea').addEventListener('change', () => store.set('ht:attArea', ($('#attArea').value || '').trim()));
   setInterval(() => { if (S.view === 'attend' && !document.hidden) loadAttendance(); }, 60000);
@@ -3006,6 +3036,7 @@ const ACTIONS = {
   'edit-name': () => openNameSheet(''),
   'att-in': el => attendCheckIn(el.dataset.shift),
   'roster-save': () => saveRoster(),
+  'att-login': () => startGoogleSignIn(),
   'roster-edit': el => fillRoster(el.dataset.email),
   'close-sheet': () => closeSheet(),
   'open-audit': el => openAudit(el.dataset.id || ''),
@@ -3122,7 +3153,11 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
   window.addEventListener('online', syncNow);
 
-  setView('overview');
+  restoreAttAuth();
+  const back = handleGoogleRedirect();
+  const goAttend = back || !!sessionStorage.getItem('ht:attGoAttend');
+  sessionStorage.removeItem('ht:attGoAttend');
+  setView(goAttend ? 'attend' : 'overview');
   renderSync();
   startPresence();
   startAttendance();
