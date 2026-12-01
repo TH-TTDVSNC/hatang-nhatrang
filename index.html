@@ -481,7 +481,7 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
     <div id="attRoster" class="att-roster" hidden>
       <div class="field"><label for="attExFrom">Xuất từ ngày</label><input type="date" id="attExFrom"></div>
       <div class="field"><label for="attExTo">Đến ngày</label><input type="date" id="attExTo"></div>
-      <div class="form-actions"><button type="button" class="btn primary" data-act="att-export">Xuất Excel điểm danh</button></div>
+      <div class="form-actions"><button type="button" class="btn primary" data-act="att-export">Xuất Excel điểm danh</button> <button type="button" class="btn" data-act="att-kml">Xuất KML (Google My Maps)</button></div>
       <h3>Danh sách cán bộ điểm danh</h3>
       <p class="hint">Chỉ lãnh đạo thấy mục này. Gmail có trong danh sách và đang hoạt động mới điểm danh được.</p>
       <form id="rosterForm" class="stack" novalidate>
@@ -2277,13 +2277,16 @@ function renderAttSummary() {
   const recs = ATT.records;
   if (!recs.length) { box.innerHTML = '<p class="hint">Chưa có ai điểm danh trong ngày này.</p>'; return; }
   let html = '<h3>Tổng hợp ca trực</h3>' +
-    '<div class="rpt-rows"><table class="att-table"><thead><tr><th>Ca</th><th>STT</th><th>Tên</th><th>Giờ</th><th>Khu vực làm việc</th><th>Bản đồ</th></tr></thead><tbody>';
+    '<div class="rpt-rows"><table class="att-table"><thead><tr><th>Ca</th><th>STT</th><th>Tên</th><th>Giờ</th><th>Khu vực làm việc</th><th>Vĩ độ</th><th>Kinh độ</th><th>Liên kết bản đồ</th></tr></thead><tbody>';
   SHIFTS.forEach(s => {
     const list = recs.filter(r => r.shift === s);
-    html += `<tr><td colspan="6"><b>${esc(s)}</b> — ${list.length} người</td></tr>`;
-    if (!list.length) html += '<tr><td></td><td colspan="5">Chưa có ai điểm danh ca này.</td></tr>';
+    html += `<tr><td colspan="8"><b>${esc(s)}</b> — ${list.length} người</td></tr>`;
+    if (!list.length) html += '<tr><td></td><td colspan="7">Chưa có ai điểm danh ca này.</td></tr>';
     list.forEach((r, i) => {
-      html += `<tr><td></td><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(fmtHM(r.createdAt))}</td><td>${esc(r.area)}</td><td>${mapLink(r)}</td></tr>`;
+      const url = mapUrl(r);
+      html += `<tr><td></td><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(fmtHM(r.createdAt))}</td><td>${esc(r.area)}</td>` +
+        `<td>${typeof r.lat === 'number' ? r.lat : ''}</td><td>${typeof r.lng === 'number' ? r.lng : ''}</td>` +
+        `<td>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : ''}</td></tr>`;
     });
   });
   html += '</tbody></table></div>';
@@ -2329,6 +2332,41 @@ function startAttendance() {
   if (hasBackend) loadAuthConfig();
   $('#attArea').addEventListener('change', () => store.set('ht:attArea', ($('#attArea').value || '').trim()));
   setInterval(() => { if (S.view === 'attend' && !document.hidden) loadAttendance(); }, 60000);
+}
+
+/* ---------- Xuất KML điểm danh để nhập vào Google My Maps (chỉ lãnh đạo) ---------- */
+
+async function exportAttendanceKml() {
+  const tok = attToken();
+  if (!tok) { toast('Hãy đăng nhập bằng Gmail lãnh đạo trước.', true); return; }
+  const from = $('#attExFrom').value || todayStr();
+  const to = $('#attExTo').value || from;
+  if (to < from) { toast('Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.', true); return; }
+  const days = daysBetween(from, to);
+  if (days.length > 62) { toast('Mỗi lần xuất tối đa 62 ngày. Hãy chia thành nhiều lần.', true); return; }
+  const btn = $('[data-act="att-kml"]');
+  if (btn) btn.disabled = true;
+  try {
+    const all = [];
+    for (const day of days) {
+      const r = await call('attendance', { day, idToken: tok }, { timeout: 30000 });
+      (r.records || []).forEach(x => all.push(Object.assign({}, x, { day: r.day || day })));
+    }
+    const marks = all.filter(r => typeof r.lat === 'number' && typeof r.lng === 'number').map(r => {
+      const p = dtParts(r.createdAt);
+      const lines = ['Ngày: ' + dmyOf(r.day), 'Ca: ' + r.shift, 'Giờ: ' + (p ? p.hour + ':' + p.minute : ''), 'Khu vực làm việc: ' + (r.area || ''), 'Gmail: ' + (r.email || '')];
+      return `<Placemark><name>${xml(r.name)}</name><description>${xml(lines.join('\n'))}</description>` +
+        `<Point><coordinates>${r.lng},${r.lat},0</coordinates></Point></Placemark>`;
+    });
+    if (!marks.length) { toast('Không có lượt điểm danh nào có tọa độ trong khoảng ngày này.', true); return; }
+    const kml = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Điểm danh ca trực ${xml(dmyOf(from))}${to !== from ? ' - ' + xml(dmyOf(to)) : ''}</name>${marks.join('\n')}</Document></kml>\n`;
+    download(`diem-danh-ban-do-${from}${to !== from ? '-' + to : ''}.kml`, 'application/vnd.google-earth.kml+xml', kml);
+    toast(`Đã tạo KML: ${marks.length} điểm. Nhập vào Google My Maps để xem.`);
+  } catch (e) {
+    toast(e.message || 'Không xuất được KML.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 /* ---------- Xuất Excel điểm danh (chỉ lãnh đạo) ---------- */
@@ -2381,7 +2419,7 @@ async function exportAttendanceXlsx() {
         { v: typeof r.lat === 'number' ? r.lat : '', s: 4 },
         { v: typeof r.lng === 'number' ? r.lng : '', s: 4 },
         { v: typeof r.accuracy === 'number' ? r.accuracy : '', s: 4 },
-        mapUrl(r) ? { f: 'HYPERLINK("' + mapUrl(r) + '","Xem bản đồ")', s: 2 } : ''
+        mapUrl(r) ? { f: 'HYPERLINK("' + mapUrl(r) + '","' + mapUrl(r) + '")', s: 2 } : ''
       ]);
     });
     // Sheet thứ hai: theo ngày, giờ và khu vực làm việc.
@@ -3159,6 +3197,7 @@ const ACTIONS = {
   'roster-save': () => saveRoster(),
   'att-login': () => startGoogleSignIn(),
   'att-export': () => exportAttendanceXlsx(),
+  'att-kml': () => exportAttendanceKml(),
   'roster-edit': el => fillRoster(el.dataset.email),
   'close-sheet': () => closeSheet(),
   'open-audit': el => openAudit(el.dataset.id || ''),
