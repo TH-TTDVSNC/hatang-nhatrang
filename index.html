@@ -477,7 +477,6 @@ input::placeholder, textarea::placeholder { color: #7B8B91; }
     <div class="field"><label for="attArea">Khu vực làm việc</label><input id="attArea" type="text" maxlength="80" placeholder="Ví dụ: Trần Phú, đoạn 1"></div>
     <div id="attShifts" class="att-shifts"></div>
     <p class="hint" id="attStatus" role="status"></p>
-    <div class="field"><label for="attDay">Xem tổng hợp ngày</label><input type="date" id="attDay"></div>
     <div id="attSummary"></div>
     <div id="attRoster" class="att-roster" hidden>
       <div class="field"><label for="attExFrom">Xuất từ ngày</label><input type="date" id="attExFrom"></div>
@@ -2229,7 +2228,7 @@ async function attendCheckIn(shift) {
 
 async function loadAttendance() {
   if (!hasBackend) return;
-  const day = $('#attDay').value || todayStr();
+  const day = todayStr();
   const tok = attToken();
   if (!tok) {
     ATT.records = []; ATT.loadedAt = 0; setRosterVisible(false);
@@ -2249,7 +2248,6 @@ async function loadAttendance() {
 }
 
 function renderAttend() {
-  if (!$('#attDay').value) $('#attDay').value = todayStr();
   if (!$('#attExFrom').value) $('#attExFrom').value = todayStr();
   if (!$('#attExTo').value) $('#attExTo').value = todayStr();
   if (!$('#attShifts').innerHTML) {
@@ -2259,23 +2257,52 @@ function renderAttend() {
   if (!$('#attArea').value) $('#attArea').value = store.get('ht:attArea') || '';
   renderAttAuth();
   if (!hasBackend) { $('#attSummary').innerHTML = '<p class="hint">Chưa nối với máy chủ dữ liệu.</p>'; return; }
-  if (Date.now() - ATT.loadedAt > 20000 || ATT.day !== ($('#attDay').value || todayStr())) loadAttendance();
+  if (Date.now() - ATT.loadedAt > 20000 || ATT.day !== todayStr()) loadAttendance();
   else renderAttSummary();
+}
+
+/** Liên kết Google Maps tới vị trí GPS đã lưu của một lượt điểm danh. */
+function mapUrl(r) {
+  return typeof r.lat === 'number' && typeof r.lng === 'number'
+    ? `https://www.google.com/maps?q=${r.lat},${r.lng}` : '';
+}
+
+function mapLink(r) {
+  const url = mapUrl(r);
+  return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Xem bản đồ</a>` : '';
 }
 
 function renderAttSummary() {
   const box = $('#attSummary');
   const recs = ATT.records;
   if (!recs.length) { box.innerHTML = '<p class="hint">Chưa có ai điểm danh trong ngày này.</p>'; return; }
-  let html = '<h3>Tổng hợp ca trực</h3>';
+  let html = '<h3>Tổng hợp ca trực</h3>' +
+    '<div class="rpt-rows"><table class="att-table"><thead><tr><th>Ca</th><th>STT</th><th>Tên</th><th>Giờ</th><th>Khu vực làm việc</th><th>Bản đồ</th></tr></thead><tbody>';
   SHIFTS.forEach(s => {
     const list = recs.filter(r => r.shift === s);
-    html += `<div class="att-block"><p><b>${esc(s)}</b> <span class="meta">${list.length} người</span></p>`;
-    html += list.length
-      ? '<ul class="att-list">' + list.map(r => `<li><b>${esc(r.name)}</b> <span class="meta">${esc(fmtHM(r.createdAt))} · ${esc(r.area)}</span></li>`).join('') + '</ul>'
-      : '<p class="hint">Chưa có ai điểm danh ca này.</p>';
-    html += '</div>';
+    html += `<tr><td colspan="6"><b>${esc(s)}</b> — ${list.length} người</td></tr>`;
+    if (!list.length) html += '<tr><td></td><td colspan="5">Chưa có ai điểm danh ca này.</td></tr>';
+    list.forEach((r, i) => {
+      html += `<tr><td></td><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(fmtHM(r.createdAt))}</td><td>${esc(r.area)}</td><td>${mapLink(r)}</td></tr>`;
+    });
   });
+  html += '</tbody></table></div>';
+  // Bảng khu vực làm việc theo ca trực.
+  const byArea = new Map();
+  recs.forEach(r => {
+    if (!byArea.has(r.area)) byArea.set(r.area, {});
+    const o = byArea.get(r.area);
+    o[r.shift] = (o[r.shift] || 0) + 1;
+  });
+  const areaRows = Array.from(byArea.entries()).map(([a, o]) => {
+    const cells = SHIFTS.map(s => `<td>${o[s] || 0}</td>`).join('');
+    const total = SHIFTS.reduce((n, s) => n + (o[s] || 0), 0);
+    return `<tr><td>${esc(a)}</td>${cells}<td><b>${total}</b></td></tr>`;
+  }).join('');
+  html += '<h3>Khu vực làm việc theo ca trực</h3>' +
+    '<div class="rpt-rows"><table class="att-table"><thead><tr><th>Khu vực làm việc</th>' +
+    SHIFTS.map(s => `<th>${esc(s)}</th>`).join('') + '<th>Tổng</th></tr></thead>' +
+    `<tbody>${areaRows}</tbody></table></div>`;
   // Theo giờ điểm danh: số người khác nhau và số người theo từng khu vực.
   const hours = new Map();
   recs.forEach(r => {
@@ -2300,7 +2327,6 @@ function renderAttSummary() {
 
 function startAttendance() {
   if (hasBackend) loadAuthConfig();
-  $('#attDay').addEventListener('change', loadAttendance);
   $('#attArea').addEventListener('change', () => store.set('ht:attArea', ($('#attArea').value || '').trim()));
   setInterval(() => { if (S.view === 'attend' && !document.hidden) loadAttendance(); }, 60000);
 }
@@ -2339,7 +2365,7 @@ async function exportAttendanceXlsx() {
     all.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)
       || (SHIFTS.indexOf(a.shift) - SHIFTS.indexOf(b.shift))
       || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
-    const head = ['STT', 'Ngày', 'Ca làm việc', 'Giờ điểm danh', 'Tên', 'Gmail', 'Khu vực làm việc', 'Vĩ độ', 'Kinh độ', 'Sai số GPS (m)'];
+    const head = ['STT', 'Ngày', 'Ca làm việc', 'Giờ điểm danh', 'Tên', 'Gmail', 'Khu vực làm việc', 'Vĩ độ', 'Kinh độ', 'Sai số GPS (m)', 'Liên kết bản đồ'];
     const rows = [
       [{ v: 'DANH SÁCH ĐIỂM DANH CA TRỰC', s: 3 }],
       [{ v: `Từ ngày ${dmyOf(from)} đến ngày ${dmyOf(to)}`, s: 0 }],
@@ -2354,7 +2380,8 @@ async function exportAttendanceXlsx() {
         { v: r.name, s: 2 }, { v: r.email, s: 2 }, { v: r.area, s: 2 },
         { v: typeof r.lat === 'number' ? r.lat : '', s: 4 },
         { v: typeof r.lng === 'number' ? r.lng : '', s: 4 },
-        { v: typeof r.accuracy === 'number' ? r.accuracy : '', s: 4 }
+        { v: typeof r.accuracy === 'number' ? r.accuracy : '', s: 4 },
+        mapUrl(r) ? { f: 'HYPERLINK("' + mapUrl(r) + '","Xem bản đồ")', s: 2 } : ''
       ]);
     });
     // Sheet thứ hai: theo ngày, giờ và khu vực làm việc.
@@ -2381,7 +2408,7 @@ async function exportAttendanceXlsx() {
         hourRows.push([{ v: dmyOf(g.day), s: 4 }, { v: g.hour + ':00', s: 4 }, { v: g.names.size, s: 4 }, { v: areas, s: 2 }]);
       });
     const sheets = [
-      { name: 'Điểm danh', rows, widths: [7, 14, 14, 14, 24, 30, 30, 12, 12, 16] },
+      { name: 'Điểm danh', rows, widths: [7, 14, 14, 14, 24, 30, 30, 12, 12, 16, 50] },
       { name: 'Theo giờ', rows: hourRows, widths: [14, 10, 12, 60] }
     ];
     downloadBytes(`diem-danh-ca-truc-${from}${to !== from ? '-' + to : ''}.xlsx`, xlsxBytes(sheets, REPORT_STYLES),
