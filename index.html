@@ -2272,21 +2272,45 @@ function mapLink(r) {
   return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Xem bản đồ</a>` : '';
 }
 
+const ATT_OWNER_EMAIL = 'thanhhoa.qldtnt@gmail.com';
+
+/** Tài khoản đang đăng nhập có phải chủ sở hữu không (chỉ để hiện nút xóa; máy chủ vẫn kiểm tra lại). */
+function attIsOwner() {
+  const tok = attToken();
+  if (!tok) return false;
+  try { return String(decodeJwt(tok).email || '').toLowerCase() === ATT_OWNER_EMAIL; } catch (e) { return false; }
+}
+
+async function deleteAttendance(id) {
+  const tok = attToken();
+  if (!tok || !attIsOwner()) { toast('Chỉ chủ sở hữu được xóa bản ghi điểm danh.', true); return; }
+  const yes = await confirmBox('Xóa bản ghi điểm danh này? Thao tác không khôi phục được.', 'Xóa', true);
+  if (!yes) return;
+  try {
+    await call('attDelete', { id, idToken: tok }, { timeout: 30000 });
+    toast('Đã xóa bản ghi điểm danh.');
+    await loadAttendance();
+  } catch (e) {
+    toast(e.message || 'Không xóa được bản ghi.', true);
+  }
+}
+
 function renderAttSummary() {
   const box = $('#attSummary');
   const recs = ATT.records;
+  const isOwner = attIsOwner();
   if (!recs.length) { box.innerHTML = '<p class="hint">Chưa có ai điểm danh trong ngày này.</p>'; return; }
   let html = '<h3>Tổng hợp ca trực</h3>' +
-    '<div class="rpt-rows"><table class="att-table"><thead><tr><th>Ca</th><th>STT</th><th>Tên</th><th>Giờ</th><th>Khu vực làm việc</th><th>Vĩ độ</th><th>Kinh độ</th><th>Liên kết bản đồ</th></tr></thead><tbody>';
+    '<div class="rpt-rows"><table class="att-table"><thead><tr><th>Ca</th><th>STT</th><th>Tên</th><th>Giờ</th><th>Khu vực làm việc</th><th>Vĩ độ</th><th>Kinh độ</th><th>Liên kết bản đồ</th>' + (isOwner ? '<th>Xóa</th>' : '') + '</tr></thead><tbody>';
   SHIFTS.forEach(s => {
     const list = recs.filter(r => r.shift === s);
-    html += `<tr><td colspan="8"><b>${esc(s)}</b> — ${list.length} người</td></tr>`;
-    if (!list.length) html += '<tr><td></td><td colspan="7">Chưa có ai điểm danh ca này.</td></tr>';
+    html += `<tr><td colspan="${isOwner ? 9 : 8}"><b>${esc(s)}</b> — ${list.length} người</td></tr>`;
+    if (!list.length) html += `<tr><td></td><td colspan="${isOwner ? 8 : 7}">Chưa có ai điểm danh ca này.</td></tr>`;
     list.forEach((r, i) => {
       const url = mapUrl(r);
       html += `<tr><td></td><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(fmtHM(r.createdAt))}</td><td>${esc(r.area)}</td>` +
         `<td>${typeof r.lat === 'number' ? r.lat : ''}</td><td>${typeof r.lng === 'number' ? r.lng : ''}</td>` +
-        `<td>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : ''}</td></tr>`;
+        `<td>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : ''}</td>${isOwner ? `<td><button type="button" class="btn danger" data-act="att-del" data-id="${esc(r.id)}">Xóa</button></td>` : ''}</tr>`;
     });
   });
   html += '</tbody></table></div>';
@@ -3198,6 +3222,7 @@ const ACTIONS = {
   'att-login': () => startGoogleSignIn(),
   'att-export': () => exportAttendanceXlsx(),
   'att-kml': () => exportAttendanceKml(),
+  'att-del': (el) => deleteAttendance(el.dataset.id),
   'roster-edit': el => fillRoster(el.dataset.email),
   'close-sheet': () => closeSheet(),
   'open-audit': el => openAudit(el.dataset.id || ''),
